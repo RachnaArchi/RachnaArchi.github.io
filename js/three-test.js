@@ -2,12 +2,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js"; // used for loading compressed glb files
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { gsap } from "gsap";
-import { Observer } from "gsap/all";
 import { Text } from "troika-three-text";
 import "../css/three-test.css";
-
-gsap.registerPlugin(Observer);
 
 // constants so its easier to tweak later
 const CLEAR_COLOUR = 0x0f1118;
@@ -23,10 +19,8 @@ const ENABLE_ORBIT_CONTROLS = false;
 const CAM_DISTANCE_FACTOR = 0.06;
 const CAM_LEFT_FACTOR = 0.0; // adjust cam rotation on x axis
 const CAM_HEIGHT_FACTOR = 0.05; // adjust cam rotation on y axis
-const SCROLL_DURATION = 1;
-const SCROLL_TOLERANCE = 30;
+const TYPE_INTERVAL_MS = 40; // per-character step for the typewriter reveal
 const STAR_COUNT = 200;
-const STAR_DRIFT_DISTANCE = 200;
 const TEXT_FONT_SIZE = 2;
 const TEXT_MAX_WIDTH = 40;
 const ASSET_BASE = import.meta.env.BASE_URL;
@@ -59,12 +53,7 @@ const LINKEDIN_CUBE_SPIN_X = 0.01;
 const LINKEDIN_CUBE_SPIN_Y = 0.005;
 const LINKEDIN_CUBE_SPIN_Z = 0.0001;
 const LINKEDIN_CUBE_SECTION_INDEX = 1;
-const LINKEDIN_CUBE_ANIM_DURATION = 1;
-const LINKEDIN_CUBE_EXIT_ANIM_DURATION = 1;
-const LINKEDIN_CUBE_SLIDE_OFFSET = 50;
 const TEXT_REVEAL_DURATION = 1;
-const TEXT_HIDE_DURATION = 1;
-const HOME_TEXT_HIDE_DURATION = TEXT_HIDE_DURATION / 2;
 const MOBILE_BREAKPOINT = 1080;
 
 // loading screen
@@ -146,15 +135,14 @@ function tryHideLoader() {
     hideScheduled = true;
     setTimeout(() => {
         updateLoaderProgress(100);
-        gsap.to(loaderOverlay, {
-            opacity: 0,
-            duration: 0.6,
-            onComplete: () => {
-                loaderOverlay.style.display = "none";
-                loaderHidden = true;
-                playInitialSectionText();
-            }
-        });
+        // same fade as before, now via CSS transition instead of gsap
+        loaderOverlay.style.opacity = "0";
+        setTimeout(() => {
+            loaderOverlay.style.display = "none";
+            loaderHidden = true;
+            window.scrollTo(0, 0); // always start at the Home section
+            playInitialSectionText();
+        }, 600);
     }, POST_LOAD_DELAY);
 }
 
@@ -187,6 +175,9 @@ const MODEL_SECTIONS = [
     { mobilePos: { x: -50, y: 0, z: 0 }, desktopPos: { x: -400, y: 0, z: 0 }, label: "Work Two" },
     { mobilePos: { x: -100, y: 0, z: 0 }, desktopPos: { x: -600, y: 0, z: 0 }, label: "Work Three" },
 ];
+
+// page scroll height: one viewport per section
+document.querySelector("#scroll-space").style.height = `${MODEL_SECTIONS.length * 100}vh`;
 
 // tweak mobilePos / desktopPos independently per section
 const TEXT_SECTIONS = [
@@ -274,7 +265,6 @@ let cameraZ = 5;
 let camLeftOffset = 300
 let camHeightOffset = 1;
 let currentIndex = 0;
-let isAnimating = false;
 let sectionTexts = [];
 let titleText = null;
 let scrollHintText = null;
@@ -282,7 +272,6 @@ let linkedInCube = null;
 let linkedInCubeHovered = false;
 let linkedInCubeScale = LINKEDIN_CUBE_SCALE_MIN;
 let linkedInCubeScaleGrowing = true;
-let linkedInCubeAnimating = false;
 let isMobile = isMobileView();
 const stars = [];
 
@@ -359,14 +348,14 @@ function setTextByLength(textMesh, length) {
 }
 
 function stopTextAnimation(textMesh) {
-    if (textMesh.userData.textTween) {
-        textMesh.userData.textTween.kill();
-        textMesh.userData.textTween = null;
+    if (textMesh.userData.typeInterval) {
+        clearInterval(textMesh.userData.typeInterval);
+        textMesh.userData.typeInterval = null;
     }
 }
 
 function revealTextMesh(textMesh) {
-    if (!textMesh) return Promise.resolve();
+    if (!textMesh) return;
 
     stopTextAnimation(textMesh);
 
@@ -374,46 +363,27 @@ function revealTextMesh(textMesh) {
     textMesh.visible = true;
     setTextByLength(textMesh, 0);
 
-    const state = { length: 0 };
+    // typewriter reveal, same pattern as the loader name scramble
+    const perCharMs = Math.max(TYPE_INTERVAL_MS / 4, (TEXT_REVEAL_DURATION * 1000) / full.length);
+    let shown = 0;
 
-    return new Promise((resolve) => {
-        textMesh.userData.textTween = gsap.to(state, {
-            length: full.length,
-            duration: TEXT_REVEAL_DURATION,
-            ease: "none",
-            onUpdate: () => setTextByLength(textMesh, Math.floor(state.length)),
-            onComplete: () => {
-                setTextByLength(textMesh, full.length);
-                textMesh.userData.textTween = null;
-                resolve();
-            }
-        });
-    });
+    textMesh.userData.typeInterval = setInterval(() => {
+        shown++;
+        setTextByLength(textMesh, shown);
+
+        if (shown >= full.length) {
+            clearInterval(textMesh.userData.typeInterval);
+            textMesh.userData.typeInterval = null;
+        }
+    }, perCharMs);
 }
 
-function hideTextMesh(textMesh, duration = TEXT_HIDE_DURATION) {
-    if (!textMesh) return Promise.resolve();
+function hideTextMesh(textMesh) {
+    if (!textMesh) return;
 
     stopTextAnimation(textMesh);
-
-    const full = textMesh.userData.fullText;
-    const state = { length: full.length };
-    setTextByLength(textMesh, full.length);
-
-    return new Promise((resolve) => {
-        textMesh.userData.textTween = gsap.to(state, {
-            length: 0,
-            duration,
-            ease: "none",
-            onUpdate: () => setTextByLength(textMesh, Math.ceil(state.length)),
-            onComplete: () => {
-                setTextByLength(textMesh, 0);
-                textMesh.visible = false;
-                textMesh.userData.textTween = null;
-                resolve();
-            }
-        });
-    });
+    setTextByLength(textMesh, 0);
+    textMesh.visible = false;
 }
 
 function revealSectionText(index) {
@@ -429,7 +399,7 @@ function revealTitleText() {
 }
 
 function hideTitleText() {
-    return hideTextMesh(titleText, HOME_TEXT_HIDE_DURATION);
+    return hideTextMesh(titleText);
 }
 
 function revealScrollHintText() {
@@ -437,7 +407,7 @@ function revealScrollHintText() {
 }
 
 function hideScrollHintText() {
-    return hideTextMesh(scrollHintText, HOME_TEXT_HIDE_DURATION);
+    return hideTextMesh(scrollHintText);
 }
 
 function toVerticalText(text) {
@@ -454,19 +424,6 @@ function generateStars() {
     star.scale.set(uiScale, uiScale, uiScale);
     scene.add(star);
     stars.push(star);
-}
-
-function animateStarsOnTransition() {
-    stars.forEach((star) => {
-        gsap.killTweensOf(star.position);
-        gsap.to(star.position, {
-            x: star.position.x + THREE.MathUtils.randFloatSpread(STAR_DRIFT_DISTANCE),
-            y: star.position.y + THREE.MathUtils.randFloatSpread(STAR_DRIFT_DISTANCE),
-            z: star.position.z + THREE.MathUtils.randFloatSpread(STAR_DRIFT_DISTANCE),
-            duration: SCROLL_DURATION,
-            ease: "power2.inOut"
-        });
-    });
 }
 
 Array(STAR_COUNT).fill().forEach(generateStars);
@@ -577,77 +534,9 @@ function setLinkedInCubeVisible(visible) {
     }
 }
 
-function stopLinkedInCubeAnimation() {
-    if (!linkedInCube) return;
-
-    gsap.killTweensOf(linkedInCube.position);
-    linkedInCubeAnimating = false;
-}
-
 function getLinkedInCubeTargetPos() {
     const pos = getLinkedInCubePos();
     return { x: pos.x, y: pos.y, z: pos.z };
-}
-
-function animateLinkedInCubeIn() {
-    return new Promise((resolve) => {
-        if (!linkedInCube) {
-            resolve();
-            return;
-        }
-
-        stopLinkedInCubeAnimation();
-
-        const target = getLinkedInCubeTargetPos();
-        linkedInCube.position.set(
-            target.x - LINKEDIN_CUBE_SLIDE_OFFSET,
-            target.y,
-            target.z
-        );
-        linkedInCubeAnimating = true;
-        setLinkedInCubeVisible(true);
-
-        gsap.to(linkedInCube.position, {
-            x: target.x,
-            y: target.y,
-            z: target.z,
-            duration: LINKEDIN_CUBE_ANIM_DURATION,
-            ease: "power2.out",
-            onComplete: () => {
-                linkedInCubeAnimating = false;
-                resolve();
-            }
-        });
-    });
-}
-
-function animateLinkedInCubeOut(duration = LINKEDIN_CUBE_EXIT_ANIM_DURATION) {
-    return new Promise((resolve) => {
-        if (!linkedInCube || !linkedInCube.visible) {
-            resolve();
-            return;
-        }
-
-        stopLinkedInCubeAnimation();
-
-        const target = getLinkedInCubeTargetPos();
-        linkedInCube.position.set(target.x, target.y, target.z);
-        linkedInCubeAnimating = true;
-
-        gsap.to(linkedInCube.position, {
-            x: target.x + LINKEDIN_CUBE_SLIDE_OFFSET,
-            y: target.y,
-            z: target.z,
-            duration,
-            ease: "power2.in",
-            onComplete: () => {
-                setLinkedInCubeVisible(false);
-                linkedInCube.position.set(target.x, target.y, target.z);
-                linkedInCubeAnimating = false;
-                resolve();
-            }
-        });
-    });
 }
 
 function spinLinkedInCube() {
@@ -659,7 +548,7 @@ function spinLinkedInCube() {
 }
 
 function updateLinkedInCubeHover() {
-    if (!linkedInCube || !linkedInCube.visible || linkedInCubeAnimating) return;
+    if (!linkedInCube || !linkedInCube.visible) return;
 
     raycaster.setFromCamera(mouse, camera);
     const intersects = raycaster.intersectObject(linkedInCube);
@@ -709,7 +598,7 @@ function setupLinkedInCubeInteraction() {
     });
 
     window.addEventListener("click", () => {
-        if (!linkedInCube || !linkedInCube.visible || linkedInCubeAnimating || isAnimating) return;
+        if (!linkedInCube || !linkedInCube.visible) return;
 
         raycaster.setFromCamera(mouse, camera);
         const intersects = raycaster.intersectObject(linkedInCube);
@@ -758,11 +647,7 @@ function applyViewportLayout() {
 
     applyUIScaling();
 
-    if (!modelGroup || !mobileChanged) return;
-
-    const modelPos = getModelPos(MODEL_SECTIONS[currentIndex]);
-    modelGroup.position.set(modelPos.x, modelPos.y, modelPos.z);
-    setCameraLeftOfModel();
+    if (!mobileChanged) return;
 
     sectionTexts.forEach((textMesh, i) => {
         const pos = getTextPos(TEXT_SECTIONS[i]);
@@ -782,7 +667,7 @@ function applyViewportLayout() {
         scrollHintText.sync();
     }
 
-    if (linkedInCube && !linkedInCubeAnimating) {
+    if (linkedInCube) {
         const cubePos = getLinkedInCubeTargetPos();
         linkedInCube.position.set(cubePos.x, cubePos.y, cubePos.z);
     }
@@ -808,93 +693,62 @@ function warmupSectionTexts() {
     );
 }
 
-async function transitionToSection(newIndex) {
-    if (!modelGroup || isAnimating || newIndex === currentIndex) return;
-    if (newIndex < 0 || newIndex >= MODEL_SECTIONS.length) return;
-
-    isAnimating = true;
-    const oldIndex = currentIndex;
-
-    await hideSectionText(oldIndex);
-    if (oldIndex === 0) {
-        await Promise.all([hideTitleText(), hideScrollHintText()]);
-    }
-
-    const leavingLinkedInSection = oldIndex === LINKEDIN_CUBE_SECTION_INDEX;
-    const enteringLinkedInSection = newIndex === LINKEDIN_CUBE_SECTION_INDEX;
-    const exitingLinkedInForward = leavingLinkedInSection && newIndex > LINKEDIN_CUBE_SECTION_INDEX;
-
-    if (exitingLinkedInForward) {
-        await animateLinkedInCubeOut();
-    } else if (leavingLinkedInSection) {
-        stopLinkedInCubeAnimation();
-        setLinkedInCubeVisible(false);
-    }
-
-    currentIndex = newIndex;
-    updateStatus();
-
-    const target = MODEL_SECTIONS[currentIndex];
-    const targetPos = getModelPos(target);
-    animateStarsOnTransition();
-    await new Promise((resolve) => {
-        gsap.to(modelGroup.position, {
-            x: targetPos.x,
-            y: targetPos.y,
-            z: targetPos.z,
-            duration: SCROLL_DURATION,
-            ease: "power2.inOut",
-            onComplete: resolve
-        });
-    });
-
-    if (currentIndex === 0) {
-        await Promise.all([
-            revealSectionText(currentIndex),
-            revealTitleText(),
-            revealScrollHintText()
-        ]);
-    } else {
-        await revealSectionText(currentIndex);
-    }
-
-    if (enteringLinkedInSection) {
-        await animateLinkedInCubeIn();
-    }
-
-    isAnimating = false;
-}
-
-function goToNextSection() {
-    if (!modelGroup || isAnimating || currentIndex >= MODEL_SECTIONS.length - 1) return;
-    transitionToSection(currentIndex + 1);
-}
-
-function goToPrevSection() {
-    if (!modelGroup || isAnimating || currentIndex <= 0) return;
-    transitionToSection(currentIndex - 1);
-}
-
 function setCameraLeftOfModel() {
-    const section = MODEL_SECTIONS[currentIndex];
-    const pos = getModelPos(section);
     camera.position.set(
-        pos.x - camLeftOffset,
-        pos.y + camHeightOffset,
+        modelGroup.position.x - camLeftOffset,
+        modelGroup.position.y + camHeightOffset,
         cameraZ
     );
-    logCameraPosition("Camera (setCameraLeftOfModel)");
 }
 
-function setupScrollControl() {
-    Observer.create({
-        target: window,
-        type: "wheel,touch",
-        preventDefault: true,
-        onDown: () => goToNextSection(),
-        onUp: () => goToPrevSection(),
-        tolerance: SCROLL_TOLERANCE
-    });
+function getScrollProgress() {
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    return maxScroll > 0 ? THREE.MathUtils.clamp(window.scrollY / maxScroll, 0, 1) : 0;
+}
+
+function onSectionChanged(oldIndex) {
+    updateStatus();
+
+    hideSectionText(oldIndex);
+    if (oldIndex === 0) {
+        hideTitleText();
+        hideScrollHintText();
+    }
+
+    if (currentIndex === 0) {
+        revealTitleText();
+        revealScrollHintText();
+    }
+    revealSectionText(currentIndex);
+
+    setLinkedInCubeVisible(currentIndex === LINKEDIN_CUBE_SECTION_INDEX);
+}
+
+// native scroll drives the scene: model slides continuously between
+// section positions, and the current section is whichever you're closest to
+function updateSceneFromScroll() {
+    if (!modelGroup) return;
+
+    const progress = getScrollProgress();
+    const segment = progress * (MODEL_SECTIONS.length - 1);
+    const i = Math.min(Math.floor(segment), MODEL_SECTIONS.length - 2);
+    const t = segment - i;
+
+    const from = getModelPos(MODEL_SECTIONS[i]);
+    const to = getModelPos(MODEL_SECTIONS[i + 1]);
+    modelGroup.position.set(
+        THREE.MathUtils.lerp(from.x, to.x, t),
+        THREE.MathUtils.lerp(from.y, to.y, t),
+        THREE.MathUtils.lerp(from.z, to.z, t)
+    );
+    setCameraLeftOfModel();
+
+    const newIndex = Math.round(segment);
+    if (newIndex !== currentIndex) {
+        const oldIndex = currentIndex;
+        currentIndex = newIndex;
+        onSectionChanged(oldIndex);
+    }
 }
 
 loader.load(
@@ -924,6 +778,7 @@ loader.load(
         camera.updateProjectionMatrix();
 
         setCameraLeftOfModel();
+        logCameraPosition("Camera (setCameraLeftOfModel)");
         linkedInCube = createLinkedInCube();
         setupLinkedInCubeInteraction();
         initSectionTexts();
@@ -931,7 +786,6 @@ loader.load(
         warmupSectionTexts().then(() => {
             logModelPosition("Model (loaded)");
             updateStatus();
-            setupScrollControl();
             onModelLoaded();
         });
     },
@@ -959,6 +813,8 @@ window.addEventListener("resize", () => {
 
 function animate() {
     requestAnimationFrame(animate);
+
+    updateSceneFromScroll();
 
     if (modelGroup) {
         lookTarget.copy(modelGroup.position);
