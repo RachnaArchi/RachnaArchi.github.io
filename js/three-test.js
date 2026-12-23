@@ -33,11 +33,18 @@ const ASSET_BASE = import.meta.env.BASE_URL;
 const TEXT_FONT = `${ASSET_BASE}Assets/fonts/Bitcount_Single/static/BitcountSingle_Roman-Regular.ttf`;
 const TITLE_FONT = `${ASSET_BASE}Assets/fonts/Bitcount_Single/static/BitcountSingle_Roman-Bold.ttf`;
 const TITLE_TEXT = "Rachna Leang";
-const TITLE_TEXT_POS = { x: 159.2, y: 33, z: -10 };
+const TITLE_TEXT_POS = {
+    mobilePos: { x: 90, y: 28, z: -10 },
+    desktopPos: { x: 159.2, y: 33, z: -10 }
+};
 const TITLE_FONT_SIZE = 2;
 const SCROLL_HINT_TEXT = "scroll down for more!";
-const SCROLL_HINT_TEXT_POS = { x: 270, y: 65, z: -40 };
+const SCROLL_HINT_TEXT_POS = {
+    mobilePos: { x: 150, y: 50, z: -40 },
+    desktopPos: { x: 270, y: 65, z: -40 }
+};
 const SCROLL_HINT_FONT_SIZE = 2;
+const MOBILE_UI_SCALE = 0.7;
 const LINKEDIN_URL = "https://www.linkedin.com/in/rachna-leang-b702952b9/";
 const LINKEDIN_TEXTURE_PATH = `${ASSET_BASE}Assets/images/linkedin.png`;
 const LINKEDIN_CUBE_POS = {
@@ -167,6 +174,7 @@ function onModelLoaded() {
 }
 
 runNameReveal();
+updateBodyMobileClass();
 
 // resolved from site base URL (Vite public/Assets)
 const MODEL_PATH = `${ASSET_BASE}Assets/3DExport.glb`;
@@ -285,6 +293,18 @@ function isMobileView() {
     return window.innerWidth < MOBILE_BREAKPOINT;
 }
 
+function getUIScale() {
+    return isMobileView() ? MOBILE_UI_SCALE : 1;
+}
+
+function getScaledFontSize(baseSize) {
+    return baseSize * getUIScale();
+}
+
+function getScaledMaxWidth() {
+    return TEXT_MAX_WIDTH * getUIScale();
+}
+
 function getModelPos(section) {
     return isMobileView() ? section.mobilePos : section.desktopPos;
 }
@@ -293,8 +313,20 @@ function getTextPos(section) {
     return isMobileView() ? section.mobilePos : section.desktopPos;
 }
 
+function getTitlePos() {
+    return isMobileView() ? TITLE_TEXT_POS.mobilePos : TITLE_TEXT_POS.desktopPos;
+}
+
+function getScrollHintPos() {
+    return isMobileView() ? SCROLL_HINT_TEXT_POS.mobilePos : SCROLL_HINT_TEXT_POS.desktopPos;
+}
+
 function getLinkedInCubePos() {
     return isMobileView() ? LINKEDIN_CUBE_POS.mobilePos : LINKEDIN_CUBE_POS.desktopPos;
+}
+
+function updateBodyMobileClass() {
+    document.body.classList.toggle("is-mobile", isMobileView());
 }
 
 function debugLog(...args) {
@@ -418,6 +450,8 @@ function generateStars() {
     const star = new THREE.Mesh(geometry, material);
     const [x, y, z] = Array(3).fill().map(() => THREE.MathUtils.randFloatSpread(800));
     star.position.set(x, y, z);
+    const uiScale = getUIScale();
+    star.scale.set(uiScale, uiScale, uiScale);
     scene.add(star);
     stars.push(star);
 }
@@ -439,14 +473,14 @@ Array(STAR_COUNT).fill().forEach(generateStars);
 
 function createTitleText() {
     const outText = new Text();
-    const pos = TITLE_TEXT_POS;
+    const pos = getTitlePos();
 
     outText.userData.fullText = TITLE_TEXT;
     outText.text = "";
     outText.font = TITLE_FONT;
-    outText.fontSize = TITLE_FONT_SIZE;
+    outText.fontSize = getScaledFontSize(TITLE_FONT_SIZE);
     outText.color = 0xffffff;
-    outText.maxWidth = TEXT_MAX_WIDTH;
+    outText.maxWidth = getScaledMaxWidth();
     outText.position.set(pos.x, pos.y, pos.z);
     outText.textAlign = "left";
     outText.anchorX = "left";
@@ -460,15 +494,15 @@ function createTitleText() {
 
 function createScrollHintText() {
     const outText = new Text();
-    const pos = SCROLL_HINT_TEXT_POS;
+    const pos = getScrollHintPos();
     const verticalText = toVerticalText(SCROLL_HINT_TEXT);
 
     outText.userData.fullText = verticalText;
     outText.text = "";
     outText.font = TEXT_FONT;
-    outText.fontSize = SCROLL_HINT_FONT_SIZE;
+    outText.fontSize = getScaledFontSize(SCROLL_HINT_FONT_SIZE);
     outText.color = 0xffffff;
-    outText.maxWidth = TEXT_MAX_WIDTH;
+    outText.maxWidth = getScaledMaxWidth();
     outText.position.set(pos.x, pos.y, pos.z);
     outText.textAlign = "center";
     outText.anchorX = "center";
@@ -487,9 +521,9 @@ function createSectionText(section) {
     outText.userData.fullText = section.text;
     outText.text = "";
     outText.font = TEXT_FONT;
-    outText.fontSize = TEXT_FONT_SIZE;
+    outText.fontSize = getScaledFontSize(TEXT_FONT_SIZE);
     outText.color = 0xffffff;
-    outText.maxWidth = TEXT_MAX_WIDTH;
+    outText.maxWidth = getScaledMaxWidth();
     outText.position.set(pos.x, pos.y, pos.z);
     outText.textAlign = "left";
     outText.anchorX = "left";
@@ -510,6 +544,7 @@ function initSectionTexts() {
 function createLinkedInCube() {
     const texture = new THREE.TextureLoader().load(LINKEDIN_TEXTURE_PATH);
     const pos = getLinkedInCubePos();
+    const uiScale = getUIScale();
 
     const cube = new THREE.Mesh(
         new THREE.BoxGeometry(LINKEDIN_CUBE_SIZE, LINKEDIN_CUBE_SIZE, LINKEDIN_CUBE_SIZE),
@@ -517,6 +552,8 @@ function createLinkedInCube() {
     );
 
     cube.position.set(pos.x, pos.y, pos.z);
+    cube.userData.uiScale = uiScale;
+    cube.scale.set(uiScale, uiScale, uiScale);
     cube.visible = false;
     scene.add(cube);
     return cube;
@@ -530,10 +567,11 @@ function setLinkedInCubeVisible(visible) {
     if (!visible) {
         linkedInCubeHovered = false;
         linkedInCubeScale = LINKEDIN_CUBE_SCALE_MIN;
+        const uiScale = linkedInCube.userData.uiScale ?? 1;
         linkedInCube.scale.set(
-            LINKEDIN_CUBE_SCALE_MIN,
-            LINKEDIN_CUBE_SCALE_MIN,
-            LINKEDIN_CUBE_SCALE_MIN
+            uiScale * LINKEDIN_CUBE_SCALE_MIN,
+            uiScale * LINKEDIN_CUBE_SCALE_MIN,
+            uiScale * LINKEDIN_CUBE_SCALE_MIN
         );
         canvas.style.cursor = "default";
     }
@@ -645,12 +683,21 @@ function updateLinkedInCubeHover() {
             }
         }
 
-        linkedInCube.scale.set(linkedInCubeScale, linkedInCubeScale, linkedInCubeScale);
+        linkedInCube.scale.set(
+            linkedInCube.userData.uiScale * linkedInCubeScale,
+            linkedInCube.userData.uiScale * linkedInCubeScale,
+            linkedInCube.userData.uiScale * linkedInCubeScale
+        );
         canvas.style.cursor = "pointer";
     } else if (linkedInCubeHovered) {
         linkedInCubeHovered = false;
         linkedInCubeScale = LINKEDIN_CUBE_SCALE_MIN;
-        linkedInCube.scale.set(LINKEDIN_CUBE_SCALE_MIN, LINKEDIN_CUBE_SCALE_MIN, LINKEDIN_CUBE_SCALE_MIN);
+        const uiScale = linkedInCube.userData.uiScale ?? 1;
+        linkedInCube.scale.set(
+            uiScale * LINKEDIN_CUBE_SCALE_MIN,
+            uiScale * LINKEDIN_CUBE_SCALE_MIN,
+            uiScale * LINKEDIN_CUBE_SCALE_MIN
+        );
         canvas.style.cursor = "default";
     }
 }
@@ -673,12 +720,45 @@ function setupLinkedInCubeInteraction() {
     });
 }
 
+function applyUIScaling() {
+    const uiScale = getUIScale();
+
+    stars.forEach((star) => {
+        star.scale.set(uiScale, uiScale, uiScale);
+    });
+
+    if (linkedInCube) {
+        linkedInCube.userData.uiScale = uiScale;
+        linkedInCube.scale.set(
+            uiScale * linkedInCubeScale,
+            uiScale * linkedInCubeScale,
+            uiScale * linkedInCubeScale
+        );
+    }
+
+    const textMeshes = [titleText, scrollHintText, ...sectionTexts].filter(Boolean);
+    textMeshes.forEach((textMesh, i) => {
+        const baseFontSize = i === 0
+            ? TITLE_FONT_SIZE
+            : i === 1
+                ? SCROLL_HINT_FONT_SIZE
+                : TEXT_FONT_SIZE;
+        textMesh.fontSize = getScaledFontSize(baseFontSize);
+        textMesh.maxWidth = getScaledMaxWidth();
+        textMesh.sync();
+    });
+}
+
 function applyViewportLayout() {
-    if (!modelGroup) return;
+    updateBodyMobileClass();
 
     const mobile = isMobileView();
-    if (mobile === isMobile) return;
+    const mobileChanged = mobile !== isMobile;
     isMobile = mobile;
+
+    applyUIScaling();
+
+    if (!modelGroup || !mobileChanged) return;
 
     const modelPos = getModelPos(MODEL_SECTIONS[currentIndex]);
     modelGroup.position.set(modelPos.x, modelPos.y, modelPos.z);
@@ -691,13 +771,13 @@ function applyViewportLayout() {
     });
 
     if (titleText) {
-        const titlePos = TITLE_TEXT_POS;
+        const titlePos = getTitlePos();
         titleText.position.set(titlePos.x, titlePos.y, titlePos.z);
         titleText.sync();
     }
 
     if (scrollHintText) {
-        const hintPos = SCROLL_HINT_TEXT_POS;
+        const hintPos = getScrollHintPos();
         scrollHintText.position.set(hintPos.x, hintPos.y, hintPos.z);
         scrollHintText.sync();
     }
@@ -847,6 +927,7 @@ loader.load(
         linkedInCube = createLinkedInCube();
         setupLinkedInCubeInteraction();
         initSectionTexts();
+        applyViewportLayout();
         warmupSectionTexts().then(() => {
             logModelPosition("Model (loaded)");
             updateStatus();
